@@ -1023,6 +1023,20 @@
       "when": 1791305948000,
       "tag": "0145_shopify_push_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1791305948001,
+      "tag": "0146_mcp",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1791305948002,
+      "tag": "0147_mcp_access",
+      "breakpoints": true
     }
   ]
 }

@@ -14,8 +14,11 @@ import { productRouter } from './routers/product';
 import { orderPlannerRouter } from './routers/orderPlanner';
 import { priceChangesRouter } from './routers/product/priceChanges';
 
+import { integrationsRouter } from './routers/integrations';
+
 export const appRouter = router({
 	user: userRouter,
+	integrations: integrationsRouter,
 	users: usersRouter,
 	labels: labelsRouter,
 	resources: resourcesRouter,

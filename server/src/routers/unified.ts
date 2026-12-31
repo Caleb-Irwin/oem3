@@ -62,21 +62,31 @@ export const unifiedRouter = router({
 		}),
 	updateSetting: generalProcedure
 		.input(
-			z.object({
-				compoundId: z.string(),
-				col: z.string(),
-				settingData: z.union([
-					z.null(),
-					z.custom<CellConfigRowInsert>((val) => (typeof val === 'object' ? true : false))
-				])
-			})
+			z
+				.object({
+					compoundId: z.string(),
+					col: z.string(),
+					settingData: z.union([
+						z.null(),
+						z.custom<CellConfigRowInsert>(
+							(val) => typeof val === 'object' && val !== null && !Array.isArray(val)
+						)
+					])
+				})
+				.refine(
+					({ compoundId, col, settingData }) =>
+						settingData === null ||
+						(settingData.col === col && settingData.refId === Number(compoundId.split(':')[1])),
+					'The setting row and column must match the selected cell.'
+				)
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ input, ctx }) => {
 			const { updateSetting } = await getCellConfigHelper(
 				input.compoundId,
 				input.col,
 				db,
-				unifiedOnUpdateCallback
+				unifiedOnUpdateCallback,
+				ctx.pendingUnifiers
 			);
 			await updateSetting(input.settingData);
 		}),

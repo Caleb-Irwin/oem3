@@ -74,3 +74,7 @@ For a successful deployment, set all environment variables listed in the example
 ## License
 
 This project is _not_ licensed under an open-source license.
+
+## Claude connector
+
+See [MCP setup and local verification](server/MCP.md) and the [agent data guide](server/src/mcp/AGENT.md).

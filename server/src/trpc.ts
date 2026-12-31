@@ -13,6 +13,8 @@ export async function createContext(
 ): Promise<{
 	user: jwtFields | null;
 	cookies?: Cookies;
+	// A batch can defer the full unifier pass while each row still updates immediately.
+	pendingUnifiers?: Map<string, () => void>;
 }> {
 	runDailyTasksIfNeeded();
 
@@ -49,7 +51,7 @@ export async function createContext(
 	}
 }
 export type Context = Awaited<ReturnType<typeof createContext>>;
-const t = initTRPC.context<Context>().create();
+const t = initTRPC.context<Context>().meta<{ access?: 'viewer' | 'general' }>().create();
 
 export const router = t.router;
 export const publicProcedure = t.procedure;
@@ -63,7 +65,7 @@ export const adminProcedure = publicProcedure.use<{
 	else throw new TRPCError({ code: 'UNAUTHORIZED' });
 });
 
-export const generalProcedure = publicProcedure.use<{
+export const generalProcedure = publicProcedure.meta({ access: 'general' }).use<{
 	user: jwtFields;
 	cookies: Cookies;
 }>((opts) => {
@@ -73,7 +75,7 @@ export const generalProcedure = publicProcedure.use<{
 	else throw new TRPCError({ code: 'UNAUTHORIZED' });
 });
 
-export const viewerProcedure = publicProcedure.use<{
+export const viewerProcedure = publicProcedure.meta({ access: 'viewer' }).use<{
 	user: jwtFields;
 	cookies: Cookies;
 }>((opts) => {

@@ -13,8 +13,22 @@ await migrate();
 const { appRouter } = await import('./appRouter');
 
 const app = polka();
+const origin = process.env['MCP_ORIGIN'];
+const mcp = origin ? (await import('./mcp')).connector(origin) : null;
+const mcpPaths = new Set([
+	'/mcp',
+	'/authorize',
+	'/token',
+	'/revoke',
+	'/.well-known/oauth-authorization-server',
+	'/.well-known/oauth-protected-resource/mcp'
+]);
 
 app.use('/', (req, res, next) => {
+	if (mcp && mcpPaths.has(req.path)) {
+		mcp(req, res);
+		return;
+	}
 	if (req.path.startsWith('/trpc')) {
 		next();
 		return;

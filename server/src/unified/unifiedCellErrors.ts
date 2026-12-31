@@ -23,12 +23,13 @@ export const updateError = generalProcedure
 			errorId: z.number()
 		})
 	)
-	.mutation(async ({ input }) => {
+	.mutation(async ({ input, ctx }) => {
 		const { updateError } = await getCellConfigHelper(
 			input.compoundId,
 			input.col,
 			db,
-			unifiedOnUpdateCallback
+			unifiedOnUpdateCallback,
+			ctx.pendingUnifiers
 		);
 		await updateError(input.errorAction, input.errorId);
 	});

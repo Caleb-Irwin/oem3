@@ -12,7 +12,8 @@ export async function getCellConfigHelper(
 	compoundId: string,
 	col: string,
 	db: typeof DB,
-	onUpdateCallback: OnUpdateCallback
+	onUpdateCallback: OnUpdateCallback,
+	pendingUnifiers?: Map<string, () => void>
 ) {
 	const parts = compoundId.split(':');
 	if (parts.length !== 2) {
@@ -42,6 +43,15 @@ export async function getCellConfigHelper(
 			allConnections.map(({ refCol, table }) => [refCol.toString(), getTableName(table)])
 		)
 	};
+
+	function scheduleUnifier() {
+		const schedule = () =>
+			setTimeout(async () => {
+				(await UnifierMap[tablePrefix].runUnifierWorker())({});
+			}, 100);
+		if (pendingUnifiers) pendingUnifiers.set(tablePrefix, schedule);
+		else schedule();
+	}
 
 	async function getConfigs() {
 		return await db
@@ -83,9 +93,7 @@ export async function getCellConfigHelper(
 				updateByTableName(refColToTableName[setting.col]);
 			}
 		}
-		setTimeout(async () => {
-			(await UnifierMap[tablePrefix].runUnifierWorker())({});
-		}, 100);
+		scheduleUnifier();
 
 		onUpdateCallback(uniId);
 	}
@@ -117,9 +125,7 @@ export async function getCellConfigHelper(
 			await unifier.recordMatchesInvalidatedByRefCol(col);
 			updateByTableName(refColToTableName[col]);
 		}
-		setTimeout(async () => {
-			(await UnifierMap[tablePrefix].runUnifierWorker())({});
-		}, 100);
+		scheduleUnifier();
 
 		onUpdateCallback(uniId);
 	}

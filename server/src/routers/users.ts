@@ -3,7 +3,7 @@ import { db } from '../db';
 import { adminProcedure, router } from '../trpc';
 import { permissionLevelEnumZod, users } from './users.table';
 import { TRPCError } from '@trpc/server';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { eventSubscription } from '../utils/eventSubscription';
 import { usersKv } from '../utils/kv';
 
@@ -57,10 +57,13 @@ export const usersRouter = router({
 
 			if (!user) throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' });
 
-			await db
-				.update(users)
-				.set({ passwordHash: await Bun.password.hash(password) })
-				.where(eq(users.username, username));
+			await db.transaction(async (tx) => {
+				await tx
+					.update(users)
+					.set({ passwordHash: await Bun.password.hash(password) })
+					.where(eq(users.username, username));
+				await tx.execute(sql`delete from mcp_grants where username=${username}`);
+			});
 		}),
 	delete: adminProcedure
 		.input(z.object({ username: z.string() }))
@@ -69,6 +72,7 @@ export const usersRouter = router({
 			update();
 		}),
 	invalidateAll: adminProcedure.mutation(async () => {
+		await db.execute(sql`delete from mcp_grants`);
 		await usersKv.set('onlyValidAfterSeconds', Math.round(Date.now() / 1000).toString());
 	})
 });
