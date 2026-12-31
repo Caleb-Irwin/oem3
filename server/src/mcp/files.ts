@@ -213,6 +213,34 @@ export function linkText(origin: string, username: string, name: string, text: s
 	});
 }
 
+/** Names the download after the URL, with the extension of the actual format. */
+export function imageName(value: string, format: string) {
+	const last = new URL(value).pathname.split('/').pop() ?? '';
+	let base = last;
+	try {
+		base = decodeURIComponent(last);
+	} catch {
+		// Keep the encoded name.
+	}
+	return (base.replace(/\.[a-z0-9]{1,5}$/i, '') || 'image') + '.' + format.replace('jpeg', 'jpg');
+}
+
+/** Links to the original image, checked first so that an error page is never offered. */
+export async function linkImage(origin: string, username: string, url: string) {
+	const source = await loadImage(url);
+	const { format, width, height } = await sharp(source)
+		.metadata()
+		.catch(() => {
+			throw new AgentError('Not a readable image.');
+		});
+	const link = createLink(origin, {
+		username,
+		name: imageName(url, format),
+		load: async () => Readable.from([await loadImage(url)])
+	});
+	return { source: url, width, height, bytes: source.length, ...link };
+}
+
 export async function sendLink(req: Request, res: ExpressResponse) {
 	res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
 	const link = links.get(String(req.params['token']));

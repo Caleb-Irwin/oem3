@@ -223,6 +223,19 @@ try {
 		['text', 'image', 'text']
 	);
 	assert.ok(pictures.content[2].text.includes('error'));
+	const originals = await tool('get_download_link', {
+		imageUrls: ['https://content.etilize.com/900/1068572548.jpg', 'https://localhost/private.jpg']
+	});
+	assert.deepEqual(
+		originals.results.map((r: { status: string }) => r.status),
+		['returned', 'failed']
+	);
+	const original = originals.results[0].value;
+	const image = await fetch(original.url);
+	assert.equal(image.headers.get('content-type'), 'image/jpeg');
+	assert.equal((await image.arrayBuffer()).byteLength, original.bytes);
+	// A 900 pixel image can already fit in a small batch, so the reduced copy may be the same size.
+	assert.ok(original.width === 900 && JSON.parse(pictures.content[0].text).width <= 900);
 	for (const type of ['qb', 'priceFile', 'flatFile']) {
 		const [file] =
 			await db`select id from files where type=${type} and content like '@%' order by id desc limit 1`;

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import sharp from 'sharp';
 import * as xlsx from 'xlsx';
 import JSZip from 'jszip';
-import { fitImage, imageUrl, parseStored } from './files';
+import { fitImage, imageName, imageUrl, parseStored } from './files';
 import { readTable } from './table';
 
 const all = { headerRow: 1, offset: 0, limit: 100 };
@@ -131,4 +131,11 @@ test('stored files are parsed in the child process and errors are passed back', 
 	expect(parseStored('a.csv', stored, { ...all, columns: ['Nope'] })).rejects.toThrow(
 		'Unknown column'
 	);
+});
+
+test('image downloads are named after the URL and real format', () => {
+	expect(imageName('https://content.etilize.com/2000/101.jpg', 'jpeg')).toBe('101.jpg');
+	expect(imageName('https://cdn.shopify.com/files/A%20b_wp.png?v=1', 'webp')).toBe('A b_wp.webp');
+	expect(imageName('https://cdn.shopify.com/files/%E0%A4%A.png', 'png')).toBe('%E0%A4%A.png');
+	expect(imageName('https://cdn.shopify.com/', 'png')).toBe('image.png');
 });

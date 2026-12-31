@@ -13,7 +13,7 @@ import { docs } from './catalog';
 import { call, workers } from './actions';
 import { batch, withUnifiers } from './batch';
 import { AgentError, reports } from './report';
-import { linkFile, linkText, readFile, sendLink, viewImages } from './files';
+import { linkFile, linkImage, linkText, readFile, sendLink, viewImages } from './files';
 import type { jwtFields } from '../routers/user';
 
 async function answer(fn: () => unknown) {
@@ -191,7 +191,7 @@ function serverFor(user: jwtFields, origin: string) {
 		'view_images',
 		{
 			description:
-				'Look at up to 6 product images by URL from OEM3 data (supplier and Shopify hosts). Images share one size limit, so request fewer for more detail.',
+				'Look at up to 6 product images by URL from OEM3 data (supplier and Shopify hosts). Images are shrunk to share one size limit, so request fewer for more detail. Use get_download_link for full resolution.',
 			inputSchema: { urls: z.array(z.string().max(2000)).min(1).max(6) },
 			annotations: { readOnlyHint: true, openWorldHint: true }
 		},
@@ -219,19 +219,24 @@ function serverFor(user: jwtFields, origin: string) {
 		'get_download_link',
 		{
 			description:
-				'Create a 15-minute link to the original saved file (fileId), or a price change export CSV (exportId and mode). Give the link to the user, or download it if your environment allows this domain. Anyone with the link can use it.',
+				'Create 15-minute links to a saved file (fileId), up to 20 full-resolution product images (imageUrls), or a price change export CSV (exportId and mode). Give the link to the user, or download it if your environment allows this domain. Anyone with a link can use it.',
 			inputSchema: {
 				fileId: fileId.optional(),
+				imageUrls: z.array(z.string().max(2000)).min(1).max(20).optional(),
 				exportId: fileId.optional(),
 				mode: z.enum(['change', 'revert']).optional()
 			},
 			annotations
 		},
-		({ fileId, exportId, mode }) =>
+		({ fileId, imageUrls, exportId, mode }) =>
 			answer(async () => {
+				if (imageUrls) {
+					if (fileId || exportId || mode) throw new AgentError('Supply only imageUrls.');
+					return batch(imageUrls, (url) => linkImage(origin, user.username, url));
+				}
 				if (fileId && !exportId && !mode) return linkFile(origin, user.username, fileId);
 				if (fileId || !exportId || !mode)
-					throw new AgentError('Supply fileId, or exportId and mode.');
+					throw new AgentError('Supply fileId, imageUrls, or exportId and mode.');
 				const { fileName, csv } = (await call(user, 'priceChanges.exports.csv', {
 					exportId,
 					mode
