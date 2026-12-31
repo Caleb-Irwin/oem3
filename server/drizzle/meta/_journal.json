@@ -1037,6 +1037,13 @@
       "when": 1791305948002,
       "tag": "0147_mcp_access",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1798702540955,
+      "tag": "0148_mcp_user_access",
+      "breakpoints": true
     }
   ]
 }

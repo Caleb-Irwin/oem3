@@ -10,12 +10,12 @@ import { db } from '../db';
 import { appRouter } from '../appRouter';
 import type { jwtFields } from '../routers/user';
 
-import { clientId } from './config';
+import { clientId, effectiveAccess } from './config';
 const redirect = 'https://claude.ai/api/mcp/auth_callback';
 const secret = () => randomBytes(32).toString('base64url');
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
-export function oauth(resource: URL, users: Set<string>): OAuthServerProvider {
+export function oauth(resource: URL): OAuthServerProvider {
 	function check(target?: URL, scopes?: string[]) {
 		if ((target && target.href !== resource.href) || scopes?.some((s) => s !== 'oem3'))
 			throw new InvalidRequestError('Invalid OEM3 resource or scope');
@@ -83,7 +83,7 @@ export function oauth(resource: URL, users: Set<string>): OAuthServerProvider {
      <label>Password<input type="password" required name="password" autocomplete="current-password"></label>
      <fieldset><legend>Access for this connection</legend>
      <label><input type="radio" name="access" value="read" checked> <strong>Read only</strong><br>Search, inspect items and run reports.</label>
-     <label><input type="radio" name="access" value="write"> <strong>Read and write</strong><br>Also allow changes, including deletion, pricing and live Shopify updates. Requires general or admin access.</label></fieldset>
+     <label><input type="radio" name="access" value="write"> <strong>Read and write</strong><br>Also allow changes, including deletion, pricing and live Shopify updates. Requires write access from your administrator.</label></fieldset>
      <button>Sign in and authorize Claude</button></form>`);
 				return;
 			}
@@ -92,34 +92,35 @@ export function oauth(resource: URL, users: Set<string>): OAuthServerProvider {
 				return;
 			}
 			const username = String(req.body.username).toLowerCase();
-			const login =
-				users.has(username) &&
-				(await appRouter
-					.createCaller({ user: null })
-					.user.login({ username, password: req.body.password })
-					.catch(() => null));
+			const login = await appRouter
+				.createCaller({ user: null })
+				.user.login({ username, password: req.body.password })
+				.catch(() => null);
 			if (!login) {
 				res.status(403).send('Sign-in failed or account not enabled. Go back and try again.');
 				return;
 			}
-			const [account] = await db.execute(
-				sql`select "permissionLevel" from users where username=${username}`
-			);
-			const level = account?.['permissionLevel'];
 			const canWrite = req.body.access === 'write';
-			if (
-				!['general', 'admin', 'viewer'].includes(String(level)) ||
-				(canWrite && level === 'viewer')
-			) {
+			const code = secret();
+			const granted = await db.transaction(async (tx) => {
+				const [account] = await tx.execute(
+					sql`select "permissionLevel",mcp_access from users where username=${username} for update`
+				);
+				const access = effectiveAccess(account?.['permissionLevel'], account?.['mcp_access']);
+				if (access === 'disabled' || (canWrite && access !== 'write')) return false;
+				await tx.execute(sql`delete from mcp_grants where expires<=now()`);
+				await tx.execute(sql`insert into mcp_grants(id,username,resource,challenge,code_hash,expires,can_write)
+     values(${randomUUID()},${username},${resource.href},${params.codeChallenge},${digest(code)},now()+interval '3 minutes',${canWrite})`);
+				return true;
+			});
+			if (!granted) {
 				res
 					.status(403)
-					.send('This account cannot grant that access. Go back and select read only.');
+					.send(
+						'This account cannot grant that access. Check AI & Integrations for your access level.'
+					);
 				return;
 			}
-			const code = secret();
-			await db.execute(sql`delete from mcp_grants where expires<=now()`);
-			await db.execute(sql`insert into mcp_grants(id,username,resource,challenge,code_hash,expires,can_write)
-     values(${randomUUID()},${username},${resource.href},${params.codeChallenge},${digest(code)},now()+interval '3 minutes',${canWrite})`);
 			const url = new URL(redirect);
 			url.searchParams.set('code', code);
 			if (params.state) url.searchParams.set('state', params.state);
@@ -149,19 +150,14 @@ export function oauth(resource: URL, users: Set<string>): OAuthServerProvider {
 		},
 		async verifyAccessToken(token) {
 			const [row] =
-				await db.execute(sql`select username,"permissionLevel",can_write,extract(epoch from access_until) as exp
+				await db.execute(sql`select username,"permissionLevel",mcp_access,can_write,extract(epoch from access_until) as exp
     from mcp_grants join users using(username) where access_hash=${digest(token)}
     and resource=${resource.href} and access_until>now() and expires>now()`);
-			const role = row?.['permissionLevel'];
-			if (
-				!row ||
-				!users.has(String(row['username'])) ||
-				!['viewer', 'general', 'admin'].includes(String(role))
-			)
-				throw new InvalidTokenError('Reconnect OEM3');
+			const access = effectiveAccess(row?.['permissionLevel'], row?.['mcp_access']);
+			if (access === 'disabled') throw new InvalidTokenError('Reconnect OEM3');
 			const user: jwtFields = {
 				username: String(row['username']),
-				permissionLevel: role === 'viewer' || !row['can_write'] ? 'viewer' : 'general',
+				permissionLevel: access !== 'write' || !row['can_write'] ? 'viewer' : 'general',
 				exp: Number(row['exp']),
 				iat: Number(row['exp']) - 3600
 			};

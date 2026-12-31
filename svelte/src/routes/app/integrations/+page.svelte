@@ -22,6 +22,8 @@
 	const muted = 'text-surface-500 dark:text-surface-300';
 
 	const status = $derived.by(() => {
+		if (info.state === 'starting') return { label: 'Connecting', badge: 'variant-soft-surface' };
+		if (info.state === 'error') return { label: 'Needs attention', badge: 'variant-ghost-warning' };
 		if (!info.endpoint) return { label: 'Disabled', badge: 'variant-soft-surface' };
 		if (!info.allowed) return { label: 'Access needed', badge: 'variant-ghost-warning' };
 		if (!info.endpoint.startsWith('https://'))
@@ -159,15 +161,30 @@
 				<span class="badge {status.badge}">{status.label}</span>
 			</div>
 
-			{#if !info.endpoint}
+			{#if info.state === 'starting'}
+				<p>Checking reporting access. Refresh in a few seconds.</p>
+			{:else if info.state === 'error'}
 				{@render notice(
-					'The MCP server is disabled on this installation. Ask the OEM3 administrator to enable it.'
+					info.detail ?? 'The MCP connection check failed. Contact your OEM3 administrator.'
 				)}
-			{:else}
+			{:else if !info.endpoint}
+				{@render notice(
+					info.detail ??
+						'MCP is disabled on this installation. Ask the OEM3 administrator to enable it.'
+				)}
+			{/if}
+			{#if info.endpoint}
 				{#if !info.allowed}
-					{@render notice(
-						`Ask the OEM3 administrator to enable connector access for ${data.user.username}.`
-					)}
+					{#if data.user.permissionLevel === 'admin'}
+						<p>
+							Enable MCP access for {data.user.username} in the
+							<a class="anchor" href="/app/admin">Admin Panel</a>.
+						</p>
+					{:else}
+						{@render notice(
+							`Ask the OEM3 administrator to enable connector access for ${data.user.username}.`
+						)}
+					{/if}
 				{:else if !info.endpoint.startsWith('https://')}
 					{@render notice(
 						'This endpoint is for local testing. Open the production OEM3 site to copy a public HTTPS address for Claude web.'
@@ -180,6 +197,28 @@
 			{/if}
 
 			<dl class="grid gap-4 border-t border-surface-400/30 pt-5 text-sm sm:grid-cols-2 sm:gap-6">
+				<div class="space-y-1">
+					<dt class="font-semibold">Your maximum access</dt>
+					<dd class={muted}>
+						{info.access === 'write'
+							? 'Read and write'
+							: info.access === 'read'
+								? 'Read only'
+								: 'Disabled'}
+					</dd>
+				</div>
+				<div class="space-y-1">
+					<dt class="font-semibold">Reporting connection</dt>
+					<dd class={muted}>
+						{info.state === 'ready'
+							? 'Verified'
+							: info.state === 'starting'
+								? 'Connecting'
+								: info.state === 'error'
+									? 'Check failed'
+									: 'Disabled'}
+					</dd>
+				</div>
 				<div class="space-y-1">
 					<dt class="font-semibold">Sign-in</dt>
 					<dd class={muted}>
@@ -278,9 +317,9 @@
 						</p>
 						{#if !info.allowed || conn.resource !== info.endpoint}
 							<p class="text-sm font-medium">Access is disabled on this installation.</p>
-						{:else if conn.write && data.user.permissionLevel === 'viewer'}
+						{:else if conn.write && info.access === 'read'}
 							<p class="text-sm font-medium">
-								Your viewer role currently limits this connection to reads.
+								Your account currently limits this connection to reads.
 							</p>
 						{/if}
 					</div>

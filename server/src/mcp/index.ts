@@ -8,7 +8,6 @@ import {
 } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { z } from 'zod';
-import { allowedUsers } from './config';
 import { oauth } from './auth';
 import { docs } from './catalog';
 import { call, workers } from './actions';
@@ -247,7 +246,7 @@ export function connector(origin: string) {
 	if (issuerUrl.origin !== origin)
 		throw Error('MCP_ORIGIN must be an origin without a trailing slash');
 	const resource = new URL('/mcp', origin);
-	const provider = oauth(resource, allowedUsers);
+	const provider = oauth(resource);
 	const api = express();
 	api.disable('x-powered-by');
 	// Keep parser errors generic even when the container has no NODE_ENV.

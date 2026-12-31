@@ -1,22 +1,43 @@
 import { z } from 'zod';
 import { db } from '../db';
 import { adminProcedure, router } from '../trpc';
-import { permissionLevelEnumZod, users } from './users.table';
+import { mcpAccessSchema, permissionLevelEnumZod, users } from './users.table';
 import { TRPCError } from '@trpc/server';
 import { eq, sql } from 'drizzle-orm';
 import { eventSubscription } from '../utils/eventSubscription';
+import { effectiveAccess } from '../mcp/config';
 import { usersKv } from '../utils/kv';
 
 const { update, createSub } = eventSubscription();
 
 export const usersRouter = router({
 	all: adminProcedure.query(async () => {
-		return await db.query.users.findMany();
+		return await db.query.users.findMany({ columns: { passwordHash: false } });
 	}),
 	allSub: createSub(async ({ ctx }) => {
 		if (ctx.user.permissionLevel !== 'admin') throw new TRPCError({ code: 'UNAUTHORIZED' });
-		return await db.query.users.findMany();
+		return await db.query.users.findMany({ columns: { passwordHash: false } });
 	}),
+	setMcpAccess: adminProcedure
+		.input(z.object({ username: z.string(), access: mcpAccessSchema }))
+		.mutation(async ({ input: { username, access } }) => {
+			await db.transaction(async (tx) => {
+				const [account] = await tx
+					.select()
+					.from(users)
+					.where(eq(users.username, username))
+					.for('update');
+				if (!account) throw new TRPCError({ code: 'NOT_FOUND' });
+				if (effectiveAccess(account.permissionLevel, access) !== access)
+					throw new TRPCError({ code: 'BAD_REQUEST', message: 'Access exceeds the account role.' });
+				await tx.update(users).set({ mcpAccess: access }).where(eq(users.username, username));
+				if (access === 'disabled')
+					await tx.execute(sql`delete from mcp_grants where username=${username}`);
+				if (access === 'read')
+					await tx.execute(sql`update mcp_grants set can_write=false where username=${username}`);
+			});
+			update();
+		}),
 	create: adminProcedure
 		.input(
 			z.object({

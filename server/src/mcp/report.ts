@@ -74,7 +74,7 @@ export async function validateReport(query: string) {
 
 let active = 0;
 export async function reports(queries: { name: string; sql: string }[]) {
-	const url = process.env['MCP_DATABASE_URL'];
+	const url = (await import('./provision')).getReaderUrl();
 	if (!url || new URL(url).username !== 'oem3_agent')
 		throw new AgentError('Reporting role not configured');
 	if (

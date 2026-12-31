@@ -3,6 +3,7 @@ import * as trpcExpress from '@trpc/server/adapters/express';
 import { createContext } from './trpc';
 import { kit } from './kitMiddleware';
 import { PORT, DEV } from './config';
+import { startConnector } from './mcp/provision';
 import { migrate } from './db';
 import { WebSocketServer } from 'ws';
 import { applyWSSHandler } from '@trpc/server/adapters/ws';
@@ -13,8 +14,7 @@ await migrate();
 const { appRouter } = await import('./appRouter');
 
 const app = polka();
-const origin = process.env['MCP_ORIGIN'];
-const mcp = origin ? (await import('./mcp')).connector(origin) : null;
+let mcp: Awaited<ReturnType<typeof startConnector>> = null;
 const mcpPaths = new Set([
 	'/mcp',
 	'/authorize',
@@ -25,8 +25,12 @@ const mcpPaths = new Set([
 ]);
 
 app.use('/', (req, res, next) => {
-	if (mcp && mcpPaths.has(req.path)) {
-		mcp(req, res);
+	if (process.env['MCP_DATABASE_PASSWORD'] && mcpPaths.has(req.path)) {
+		if (mcp) mcp(req, res);
+		else {
+			res.writeHead(503, { 'Retry-After': '10', 'Cache-Control': 'no-store' });
+			res.end('MCP is temporarily unavailable');
+		}
 		return;
 	}
 	if (req.path.startsWith('/trpc')) {
@@ -48,6 +52,9 @@ app.use(
 );
 
 app.listen(PORT, () => {
+	void startConnector().then((service) => {
+		mcp = service;
+	});
 	console.log(`Running on port ${PORT} in ${DEV ? 'DEV' : 'PROD'} mode`);
 });
 

@@ -9,7 +9,7 @@
 	<title>OEM3 Admin</title>
 </svelte:head>
 
-<div class="container h-full mx-auto flex justify-center items-center flex-col">
+<div class="mx-auto w-full max-w-2xl px-4 py-8">
 	<div class="flex flex-col">
 		<UserList />
 		<Form class="mt-2 card p-4" action={client.users.create} successMessage="User Created">

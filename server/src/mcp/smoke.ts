@@ -4,13 +4,15 @@ import { createTRPCClient, httpLink } from '@trpc/client';
 import type { AppRouter } from '../index';
 import { strict as assert } from 'node:assert';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
+import { reportingUrl } from './config';
 import { tables } from './tables';
 const origin = 'http://localhost:3000';
 const username = 'oem3-mcp-test';
+const adminName = 'mcp-admin-' + randomUUID();
 const password = randomBytes(32).toString('hex');
 const database = process.env['POSTGRESQL']!;
 assert.equal(new URL(database).host, 'localhost:5555');
-assert.equal(process.env['MCP_ORIGIN'], origin);
+assert.ok(process.env['MCP_DATABASE_PASSWORD']);
 const db = postgres(database, { max: 1 });
 const verifier = randomBytes(32).toString('base64url');
 const client_id = 'oem3-claude';
@@ -55,7 +57,7 @@ const tool = async (name: string, args: object, fail = false) => {
 	if (!fail) return JSON.parse(r.content[0].text);
 };
 const orderName = 'MCP smoke ' + randomUUID();
-await db`insert into users(username,password_hash,"permissionLevel") values(${username},${await Bun.password.hash(password)},'general')`;
+await db`insert into users(username,password_hash,"permissionLevel") values(${username},${await Bun.password.hash(password)},'general'),(${adminName},${await Bun.password.hash(password)},'admin')`;
 try {
 	const form = await fetch(origin + '/authorize?' + new URLSearchParams(params), {
 		redirect: 'manual'
@@ -89,6 +91,20 @@ try {
 
 		return tokens;
 	}
+	assert.equal((await post('/authorize', { ...params, username, password })).status, 403);
+	let adminJwt = '';
+	const admin = createTRPCClient<AppRouter>({
+		links: [httpLink({ url: origin + '/trpc', headers: () => ({ authorization: adminJwt }) })]
+	});
+	adminJwt = (await admin.user.login.mutate({ username: adminName, password })).token;
+	assert.ok((await admin.integrations.get.query()).detail);
+	const setAccess = (access: 'read' | 'write' | 'disabled') =>
+		admin.users.setMcpAccess.mutate({ username, access });
+	await setAccess('read');
+	assert.equal(
+		(await post('/authorize', { ...params, username, password, access: 'write' })).status,
+		403
+	);
 	const readOnly = await connect();
 	token = readOnly.access_token;
 	assert.equal((await rpc('tools/list')).tools.length, 4);
@@ -107,6 +123,7 @@ try {
 		)
 	);
 	const readToken = token;
+	await setAccess('write');
 	const tokens = await connect(true);
 	token = tokens.access_token;
 	let jwt = '';
@@ -128,7 +145,11 @@ try {
 		}),
 		/must match the selected cell/
 	);
+	await assert.rejects(web.users.setMcpAccess.mutate({ username, access: 'write' }));
 	const settings = await web.integrations.get.query();
+	assert.equal(settings.state, 'ready');
+	assert.equal(settings.access, 'write');
+	assert.equal(settings.detail, null);
 	assert.equal(settings.connections.length, 2);
 	const readGrant = settings.connections.find((c) => !c.write);
 	assert.ok(readGrant);
@@ -191,7 +212,9 @@ try {
 		requests: [{ procedure: 'priceChanges.pendingCount' }, { procedure: 'product.worker.status' }]
 	});
 	assert.equal(reads.results[1].status, 'returned');
-	const reader = postgres(process.env['MCP_DATABASE_URL']!, { max: 1 });
+	const reader = postgres(reportingUrl(database, process.env['MCP_DATABASE_PASSWORD']!), {
+		max: 1
+	});
 	try {
 		const visible =
 			await reader`select table_name,column_name from information_schema.columns where table_schema='public'`;
@@ -282,7 +305,14 @@ try {
 	assert.equal((await db`select * from mcp_actions where username=${username}`).length, 3);
 	assert.equal((await tool('trpc_mutate', action)).duplicate, true);
 	assert.equal((await db`select id from order_planner_orders where name=${orderName}`).length, 1);
-	await db`update users set "permissionLevel"='viewer' where username=${username}`;
+	await setAccess('read');
+	assert.equal((await rpc('tools/list')).tools.length, 4);
+	await setAccess('write');
+	assert.equal((await rpc('tools/list')).tools.length, 4);
+	const replacement = await connect(true);
+	token = replacement.access_token;
+	assert.equal((await rpc('tools/list')).tools.length, 5);
+	await db`update users set "permissionLevel" ='viewer' where username=${username}`;
 	assert.equal((await rpc('tools/list')).tools.length, 4);
 	assert.equal(
 		(await post('/authorize', { ...params, username, password, access: 'write' })).status,
@@ -291,7 +321,7 @@ try {
 	const fresh = await post('/token', {
 		client_id,
 		grant_type: 'refresh_token',
-		refresh_token: tokens.refresh_token,
+		refresh_token: replacement.refresh_token,
 		resource
 	});
 	assert.equal(fresh.status, 200);
@@ -301,7 +331,21 @@ try {
 	);
 	token = ((await fresh.json()) as { access_token: string }).access_token;
 	assert.equal((await rpc('tools/list')).tools.length, 4);
+	await assert.rejects(setAccess('write'));
 	assert.equal((await post('/revoke', { client_id, token })).status, 200);
+	await setAccess('disabled');
+	assert.equal((await web.integrations.get.query()).connections.length, 0);
+	assert.equal(
+		(
+			await post('/token', {
+				client_id,
+				grant_type: 'refresh_token',
+				refresh_token: tokens.refresh_token,
+				resource
+			})
+		).status,
+		400
+	);
 	assert.equal(
 		(await fetch(resource, { headers: { authorization: 'Bearer ' + token } })).status,
 		401
@@ -312,6 +356,6 @@ try {
 } finally {
 	await db`delete from order_planner_orders where created_by=${username} and name in (${orderName},${orderName + ' 2'})`;
 	await db`delete from mcp_actions where username=${username}`;
-	await db`delete from users where username=${username}`;
+	await db`delete from users where username in (${username},${adminName})`;
 	await db.end();
 }
