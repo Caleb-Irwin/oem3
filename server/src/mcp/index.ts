@@ -13,6 +13,7 @@ import { docs } from './catalog';
 import { call, workers } from './actions';
 import { batch, withUnifiers } from './batch';
 import { AgentError, reports } from './report';
+import { linkFile, linkText, readFile, sendLink, viewImages } from './files';
 import type { jwtFields } from '../routers/user';
 
 async function answer(fn: () => unknown) {
@@ -73,7 +74,7 @@ function sliceResult(
 	};
 }
 
-function serverFor(user: jwtFields) {
+function serverFor(user: jwtFields, origin: string) {
 	const mcp = new McpServer(
 		{ name: 'OEM3', version: '1.0.0' },
 		{
@@ -185,6 +186,59 @@ function serverFor(user: jwtFields) {
 				return read(query.parse(single));
 			})
 	);
+	const fileId = z.number().int().positive();
+	mcp.registerTool(
+		'view_images',
+		{
+			description:
+				'Look at up to 6 product images by URL from OEM3 data (supplier and Shopify hosts). Images share one size limit, so request fewer for more detail.',
+			inputSchema: { urls: z.array(z.string().max(2000)).min(1).max(6) },
+			annotations: { readOnlyHint: true, openWorldHint: true }
+		},
+		({ urls }) => viewImages(urls)
+	);
+	mcp.registerTool(
+		'read_file',
+		{
+			description:
+				'Read rows of a saved CSV, XLSX or JSONL source file. Get fileId from a *.files.get query. Start with limit 5 to see columns, then select columns, search text or page with nextOffset. See guide.files.',
+			inputSchema: {
+				fileId,
+				sheet: text.optional(),
+				headerRow: z.number().int().min(1).max(100).default(1),
+				columns: z.array(z.string().max(256)).min(1).max(200).optional(),
+				search: text.optional(),
+				offset: z.number().int().nonnegative().default(0),
+				limit: z.number().int().positive().max(5000).default(50)
+			},
+			annotations
+		},
+		({ fileId, ...options }) => answer(() => readFile(fileId, options))
+	);
+	mcp.registerTool(
+		'get_download_link',
+		{
+			description:
+				'Create a 15-minute link to the original saved file (fileId), or a price change export CSV (exportId and mode). Give the link to the user, or download it if your environment allows this domain. Anyone with the link can use it.',
+			inputSchema: {
+				fileId: fileId.optional(),
+				exportId: fileId.optional(),
+				mode: z.enum(['change', 'revert']).optional()
+			},
+			annotations
+		},
+		({ fileId, exportId, mode }) =>
+			answer(async () => {
+				if (fileId && !exportId && !mode) return linkFile(origin, user.username, fileId);
+				if (fileId || !exportId || !mode)
+					throw new AgentError('Supply fileId, or exportId and mode.');
+				const { fileName, csv } = (await call(user, 'priceChanges.exports.csv', {
+					exportId,
+					mode
+				})) as { fileName: string; csv: string };
+				return linkText(origin, user.username, fileName, csv);
+			})
+	);
 	const mutation = z
 		.object({ ...fields, requestId: z.string().uuid(), confirmed: z.boolean() })
 		.strict();
@@ -270,6 +324,8 @@ export function connector(origin: string) {
 			scopesSupported: ['oem3']
 		})
 	);
+	// The random token in the path authorizes this route.
+	api.get('/mcp/files/:token', sendLink);
 	api.all(
 		'/mcp',
 		requireBearerAuth({
@@ -287,7 +343,7 @@ export function connector(origin: string) {
 				res.set('Allow', 'POST').sendStatus(405);
 				return;
 			}
-			const server = serverFor(req.auth!.extra!['user'] as jwtFields);
+			const server = serverFor(req.auth!.extra!['user'] as jwtFields, origin);
 			const transport = new StreamableHTTPServerTransport({
 				sessionIdGenerator: undefined,
 				enableJsonResponse: true

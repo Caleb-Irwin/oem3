@@ -48,6 +48,14 @@
 			text: 'Summarize pending price changes by supplier. Show flyer items separately and include the last import dates.'
 		},
 		{
+			title: 'Check product images',
+			text: 'Look at the images for ten products with recent price changes. Flag any that do not match the product description.'
+		},
+		{
+			title: 'Compare supplier files',
+			text: 'Compare the two latest saved Novexco price files and list the largest cost increases. Give me download links for both files.'
+		},
+		{
 			title: 'Fix product errors',
 			text: 'Review unresolved product errors and suggest fixes. Wait for my approval before making changes.'
 		}
@@ -375,7 +383,7 @@
 				</h3>
 				<p class="text-sm">
 					The assistant can search, inspect records and report on business data, including private
-					label sheets.
+					label sheets. It can also view product images and open or download saved files.
 				</p>
 			</div>
 			<div class="space-y-2 p-5 sm:p-6">

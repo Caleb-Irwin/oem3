@@ -25,7 +25,10 @@ const mcpPaths = new Set([
 ]);
 
 app.use('/', (req, res, next) => {
-	if (process.env['MCP_DATABASE_PASSWORD'] && mcpPaths.has(req.path)) {
+	if (
+		process.env['MCP_DATABASE_PASSWORD'] &&
+		(mcpPaths.has(req.path) || req.path.startsWith('/mcp/files/'))
+	) {
 		if (mcp) mcp(req, res);
 		else {
 			res.writeHead(503, { 'Retry-After': '10', 'Cache-Control': 'no-store' });

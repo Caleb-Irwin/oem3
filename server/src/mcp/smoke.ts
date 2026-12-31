@@ -107,7 +107,7 @@ try {
 	);
 	const readOnly = await connect();
 	token = readOnly.access_token;
-	assert.equal((await rpc('tools/list')).tools.length, 4);
+	assert.equal((await rpc('tools/list')).tools.length, 7);
 	const refresh = await post('/token', {
 		client_id,
 		grant_type: 'refresh_token',
@@ -116,7 +116,7 @@ try {
 	});
 	assert.equal(refresh.status, 200);
 	token = ((await refresh.json()) as { access_token: string }).access_token;
-	assert.equal((await rpc('tools/list')).tools.length, 4);
+	assert.equal((await rpc('tools/list')).tools.length, 7);
 	assert.ok(
 		(await tool('search_docs', { query: '' })).matches.every(
 			(e: { kind: string }) => e.kind !== 'mutation'
@@ -172,7 +172,7 @@ try {
 		clientInfo: { name: 'test', version: '1' }
 	});
 	assert.equal(init.serverInfo.name, 'OEM3');
-	assert.equal((await rpc('tools/list')).tools.length, 5);
+	assert.equal((await rpc('tools/list')).tools.length, 8);
 	const { matches }: { matches: { kind: string; name: string }[] } = await tool('search_docs', {
 		query: ''
 	});
@@ -212,6 +212,31 @@ try {
 		requests: [{ procedure: 'priceChanges.pendingCount' }, { procedure: 'product.worker.status' }]
 	});
 	assert.equal(reads.results[1].status, 'returned');
+	const pictures = await rpc('tools/call', {
+		name: 'view_images',
+		arguments: {
+			urls: ['https://content.etilize.com/900/1068572548.jpg', 'https://localhost/private.jpg']
+		}
+	});
+	assert.deepEqual(
+		pictures.content.map((c: { type: string }) => c.type),
+		['text', 'image', 'text']
+	);
+	assert.ok(pictures.content[2].text.includes('error'));
+	for (const type of ['qb', 'priceFile', 'flatFile']) {
+		const [file] =
+			await db`select id from files where type=${type} and content like '@%' order by id desc limit 1`;
+		assert.ok(file, 'No saved ' + type + ' file');
+		const sheet = await tool('read_file', { fileId: file['id'], limit: 3 });
+		assert.ok(sheet.columns.length > 3 && sheet.rows.length === 3 && sheet.total > 1000);
+		const link = await tool('get_download_link', { fileId: file['id'] });
+		const download = await fetch(link.url);
+		assert.equal(download.status, 200);
+		assert.ok(download.headers.get('content-disposition')?.startsWith('attachment'));
+		assert.equal((await download.arrayBuffer()).byteLength, sheet.bytes);
+	}
+	assert.equal((await fetch(origin + '/mcp/files/unknown')).status, 404);
+	await tool('read_file', { fileId: 2147483647 }, true);
 	const reader = postgres(reportingUrl(database, process.env['MCP_DATABASE_PASSWORD']!), {
 		max: 1
 	});
@@ -306,14 +331,14 @@ try {
 	assert.equal((await tool('trpc_mutate', action)).duplicate, true);
 	assert.equal((await db`select id from order_planner_orders where name=${orderName}`).length, 1);
 	await setAccess('read');
-	assert.equal((await rpc('tools/list')).tools.length, 4);
+	assert.equal((await rpc('tools/list')).tools.length, 7);
 	await setAccess('write');
-	assert.equal((await rpc('tools/list')).tools.length, 4);
+	assert.equal((await rpc('tools/list')).tools.length, 7);
 	const replacement = await connect(true);
 	token = replacement.access_token;
-	assert.equal((await rpc('tools/list')).tools.length, 5);
+	assert.equal((await rpc('tools/list')).tools.length, 8);
 	await db`update users set "permissionLevel" ='viewer' where username=${username}`;
-	assert.equal((await rpc('tools/list')).tools.length, 4);
+	assert.equal((await rpc('tools/list')).tools.length, 7);
 	assert.equal(
 		(await post('/authorize', { ...params, username, password, access: 'write' })).status,
 		403
@@ -330,7 +355,7 @@ try {
 		401
 	);
 	token = ((await fresh.json()) as { access_token: string }).access_token;
-	assert.equal((await rpc('tools/list')).tools.length, 4);
+	assert.equal((await rpc('tools/list')).tools.length, 7);
 	await assert.rejects(setAccess('write'));
 	assert.equal((await post('/revoke', { client_id, token })).status, 200);
 	await setAccess('disabled');
